@@ -1,0 +1,13 @@
+# Backup files
+*-backup.html
+*-enhanced.html
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo

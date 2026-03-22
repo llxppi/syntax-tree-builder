@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>句法树构建器 — Chomsky Minimalist Program</title>
+<style>
+/* ── CSS Variables ── */
+:root{
+  --bg:#0d0d0d;--surface:#1a1a1a;--border:#333;--text:#e0e0e0;
+  --text-muted:#888;--canvas-bg:#0d0d0d;--grid:#1a1a1a;
+  --btn-bg:#222;--btn-hover:#333;--ctx-bg:#1e1e1e;--ctx-hover:#2a2a2a;
+}
+.theme-light{
+  --bg:#f5f5f5;--surface:#ffffff;--border:#ddd;--text:#1a1a1a;
+  --text-muted:#888;--canvas-bg:#fafafa;--grid:#eeeeee;
+  --btn-bg:#f0f0f0;--btn-hover:#e0e0e0;--ctx-bg:#ffffff;--ctx-hover:#f0f0f0;
+}
+@media(prefers-color-scheme:light){
+  .theme-system{
+    --bg:#f5f5f5;--surface:#ffffff;--border:#ddd;--text:#1a1a1a;
+    --text-muted:#888;--canvas-bg:#fafafa;--grid:#eeeeee;
+    --btn-bg:#f0f0f0;--btn-hover:#e0e0e0;--ctx-bg:#ffffff;--ctx-hover:#f0f0f0;
+  }
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Consolas','Monaco',monospace;overflow:hidden;height:100vh;display:flex;flex-direction:column}
+
+/* ── Top bar ── */
+#topbar{display:flex;align-items:center;gap:8px;padding:6px 14px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;height:44px}
+#topbar .title{font-size:14px;color:var(--text-muted);margin-right:8px;white-space:nowrap;font-weight:600}
+#topbar .spacer{flex:1}
+#theme-btn{background:none;border:none;cursor:pointer;font-size:18px;padding:2px 6px;line-height:1;color:var(--text)}
+
+/* ── Main layout ── */
+#main{display:flex;flex:1;overflow:hidden}
+
+/* ── Sidebar ── */
+#sidebar{width:160px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:0}
+.sb-group{margin-bottom:12px}
+.sb-label{font-size:11px;color:var(--text-muted);margin-bottom:8px;padding:0 2px;letter-spacing:.5px;font-weight:600;text-transform:uppercase}
+.sb-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.sb-btns .btn.wide{grid-column:span 3}
+.sb-sep{height:1px;background:var(--border);margin:10px 0}
+.sb-mv{display:flex;flex-direction:column;gap:6px}
+
+/* ── Buttons ── */
+.btn{padding:8px 4px;border:1px solid var(--border);background:var(--btn-bg);color:var(--text);cursor:pointer;border-radius:5px;font-size:13px;font-family:inherit;transition:background .15s;text-align:center}
+.btn:hover{background:var(--btn-hover)}
+.btn.functional{border-color:#4a7fc1;color:#7ab3f0}
+.btn.lexical{border-color:#4a9c5a;color:#7dd494}
+.btn.xbar{border-color:#666;color:#aaa}
+.btn.action{border-color:var(--border)}
+/* light mode: readable colors for category buttons */
+.theme-light .btn.functional{border-color:#4a7fc1;color:#1a5fa8;background:#e8f0fb}
+.theme-light .btn.functional:hover{background:#d4e4f7}
+.theme-light .btn.lexical{border-color:#4a9c5a;color:#1a7a35;background:#e6f5eb}
+.theme-light .btn.lexical:hover{background:#d0edda}
+.theme-light .btn.xbar{border-color:#aaa;color:#444;background:#f0f0f0}
+.theme-light .btn.xbar:hover{background:#e4e4e4}
+@media(prefers-color-scheme:light){
+  .theme-system .btn.functional{border-color:#4a7fc1;color:#1a5fa8;background:#e8f0fb}
+  .theme-system .btn.functional:hover{background:#d4e4f7}
+  .theme-system .btn.lexical{border-color:#4a9c5a;color:#1a7a35;background:#e6f5eb}
+  .theme-system .btn.lexical:hover{background:#d0edda}
+  .theme-system .btn.xbar{border-color:#aaa;color:#444;background:#f0f0f0}
+  .theme-system .btn.xbar:hover{background:#e4e4e4}
+}
+select{background:var(--btn-bg);color:var(--text);border:1px solid var(--border);padding:7px 6px;border-radius:5px;font-size:12px;font-family:inherit;width:100%}
+
+/* ── Canvas ── */
+#canvas-wrap{flex:1;position:relative;overflow:hidden;background:var(--canvas-bg)}
+svg#canvas{width:100%;height:100%;cursor:default}
+
+/* ── Node styles ── */
+.node-group{cursor:pointer}
+.node-rect{stroke-width:1.5}
+.node-rect.functional{fill:#0d1f3c;stroke:#4a7fc1}
+.node-rect.lexical{fill:#0d2a14;stroke:#4a9c5a}
+.node-rect.xbar{fill:#1a1a1a;stroke:#666}
+.node-rect.trace{fill:#1a0a0a;stroke:#c0392b;stroke-dasharray:4,3}
+.node-rect.leaf{fill:#111;stroke:#555}
+.node-rect.selected{stroke:#fff;stroke-width:2.5}
+.theme-light .node-rect.functional{fill:#ddeeff;stroke:#4a7fc1}
+.theme-light .node-rect.lexical{fill:#ddf5e4;stroke:#4a9c5a}
+.theme-light .node-rect.xbar{fill:#f0f0f0;stroke:#999}
+.theme-light .node-rect.trace{fill:#fde8e8;stroke:#c0392b;stroke-dasharray:4,3}
+.theme-light .node-rect.leaf{fill:#f8f8f8;stroke:#aaa}
+.theme-light .node-rect.selected{stroke:#333;stroke-width:2.5}
+.theme-system .node-rect.functional{fill:#0d1f3c;stroke:#4a7fc1}
+.theme-system .node-rect.lexical{fill:#0d2a14;stroke:#4a9c5a}
+.theme-system .node-rect.xbar{fill:#1a1a1a;stroke:#666}
+.theme-system .node-rect.trace{fill:#1a0a0a;stroke:#c0392b;stroke-dasharray:4,3}
+.theme-system .node-rect.leaf{fill:#111;stroke:#555}
+.theme-system .node-rect.selected{stroke:#fff;stroke-width:2.5}
+@media(prefers-color-scheme:light){
+  .theme-system .node-rect.functional{fill:#ddeeff;stroke:#4a7fc1}
+  .theme-system .node-rect.lexical{fill:#ddf5e4;stroke:#4a9c5a}
+  .theme-system .node-rect.xbar{fill:#f0f0f0;stroke:#999}
+  .theme-system .node-rect.trace{fill:#fde8e8;stroke:#c0392b;stroke-dasharray:4,3}
+  .theme-system .node-rect.leaf{fill:#f8f8f8;stroke:#aaa}
+  .theme-system .node-rect.selected{stroke:#333;stroke-width:2.5}
+}
+.node-text{fill:var(--text);font-size:13px;text-anchor:middle;dominant-baseline:middle;pointer-events:none;user-select:none}
+.node-text.leaf{font-style:italic;fill:#ccc}
+.node-text.trace{fill:#c0392b;font-style:italic}
+.theme-light .node-text.leaf{fill:#666}
+.theme-system .node-text.leaf{fill:#ccc}
+@media(prefers-color-scheme:light){.theme-system .node-text.leaf{fill:#666}}
+.edge{stroke:var(--border);stroke-width:1.5;fill:none}
+.movement-arrow{fill:none;stroke-width:1.8}
+.mv-wh{stroke:#e67e22}.mv-np{stroke:#e74c3c}.mv-top{stroke:#9b59b6}.mv-hm{stroke:#1abc9c}
+
+/* ── Context menu ── */
+#ctx-menu{position:fixed;background:var(--ctx-bg);border:1px solid var(--border);border-radius:4px;padding:4px 0;z-index:100;display:none;min-width:160px;box-shadow:0 4px 16px #0006}
+.ctx-item{padding:6px 14px;cursor:pointer;font-size:12px;color:var(--text)}
+.ctx-item:hover{background:var(--ctx-hover)}
+.ctx-sep{height:1px;background:var(--border);margin:3px 0}
+
+/* ── Status / hint ── */
+#status{position:fixed;bottom:8px;left:170px;font-size:11px;color:var(--text-muted);pointer-events:none}
+#hint{position:fixed;bottom:8px;right:10px;font-size:11px;color:var(--text-muted);opacity:.6;pointer-events:none}
+
+/* ── Welcome modal ── */
+#welcome-overlay{position:fixed;inset:0;background:#0008;z-index:200;display:flex;align-items:center;justify-content:center}
+#welcome-box{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:28px 32px;max-width:420px;width:90%;box-shadow:0 8px 32px #0008}
+#welcome-box h2{font-size:16px;margin-bottom:14px;color:var(--text)}
+#welcome-box ul{padding-left:18px;margin-bottom:18px;line-height:2;font-size:13px;color:var(--text-muted)}
+#welcome-box ul li{margin-bottom:2px}
+#welcome-close{width:100%;padding:8px;background:#4a7fc1;color:#fff;border:none;border-radius:4px;font-size:13px;cursor:pointer;font-family:inherit}
+#welcome-close:hover{background:#5a8fd1}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <span class="title">句法树构建器</span>
+  <button class="btn action" onclick="loadExample('wh')">示例:wh</button>
+  <button class="btn action" onclick="loadExample('passive')">示例:被动</button>
+  <button class="btn action" onclick="undo()">撤销</button>
+  <button class="btn action" onclick="redo()">重做</button>
+  <button class="btn action" onclick="clearAll()">清空</button>
+  <button class="btn action" onclick="saveProject()">保存</button>
+  <button class="btn action" onclick="loadProject()">加载</button>
+  <button class="btn action" onclick="exportSVG()">导出SVG</button>
+  <button class="btn action" onclick="exportLaTeX()">导出LaTeX</button>
+  <div class="spacer"></div>
+  <button id="theme-btn" onclick="cycleTheme()" title="切换主题">☀️</button>
+</div>
+<input type="file" id="file-input" style="display:none" accept=".json" onchange="handleFileLoad(event)">
+<div id="main">
+  <div id="sidebar">
+    <div class="sb-group">
+      <div class="sb-label">功能范畴</div>
+      <div class="sb-btns">
+        <button class="btn functional" onclick="addNode('CP','functional')">CP</button>
+        <button class="btn functional" onclick="addNode('TP','functional')">TP</button>
+        <button class="btn functional" onclick="addNode('vP','functional')">vP</button>
+        <button class="btn functional" onclick="addNode('DP','functional')">DP</button>
+        <button class="btn functional" onclick="addNode('C','functional')">C</button>
+        <button class="btn functional" onclick="addNode('T','functional')">T</button>
+        <button class="btn functional" onclick="addNode('v','functional')">v</button>
+        <button class="btn functional" onclick="addNode('D','functional')">D</button>
+      </div>
+    </div>
+    <div class="sb-sep"></div>
+    <div class="sb-group">
+      <div class="sb-label">词汇范畴</div>
+      <div class="sb-btns">
+        <button class="btn lexical" onclick="addNode('NP','lexical')">NP</button>
+        <button class="btn lexical" onclick="addNode('VP','lexical')">VP</button>
+        <button class="btn lexical" onclick="addNode('AP','lexical')">AP</button>
+        <button class="btn lexical" onclick="addNode('PP','lexical')">PP</button>
+        <button class="btn lexical" onclick="addNode('N','lexical')">N</button>
+        <button class="btn lexical" onclick="addNode('V','lexical')">V</button>
+        <button class="btn lexical" onclick="addNode('A','lexical')">A</button>
+        <button class="btn lexical" onclick="addNode('P','lexical')">P</button>
+      </div>
+    </div>
+    <div class="sb-sep"></div>
+    <div class="sb-group">
+      <div class="sb-label">中间投射</div>
+      <div class="sb-btns">
+        <button class="btn xbar" onclick="addNode(&quot;C'&quot;,'xbar')">C'</button>
+        <button class="btn xbar" onclick="addNode(&quot;T'&quot;,'xbar')">T'</button>
+        <button class="btn xbar" onclick="addNode(&quot;v'&quot;,'xbar')">v'</button>
+        <button class="btn xbar" onclick="addNode(&quot;V'&quot;,'xbar')">V'</button>
+        <button class="btn xbar" onclick="addNode(&quot;N'&quot;,'xbar')">N'</button>
+        <button class="btn xbar wide" onclick="addNode('叶节点','leaf')">叶节点</button>
+      </div>
+    </div>
+    <div class="sb-sep"></div>
+    <div class="sb-group">
+      <div class="sb-label">移位类型</div>
+      <div class="sb-mv">
+        <select id="mv-type">
+          <option value="wh">▼ wh移位</option>
+          <option value="np">▼ NP移位</option>
+          <option value="top">▼ 话题化</option>
+          <option value="hm">▼ 中心语移位</option>
+        </select>
+      </div>
+    </div>
+  </div>
+  <div id="canvas-wrap">
+    <svg id="canvas">
+      <defs id="arrow-defs"></defs>
+      <g id="zoom-g">
+        <g id="edges-g"></g>
+        <g id="movements-g"></g>
+        <g id="nodes-g"></g>
+      </g>
+    </svg>
+  </div>
+</div>
+<div id="ctx-menu"></div>
+<div id="status"></div>
+<div id="hint">拖拽建立父子关系 | 右键菜单 | 双击编辑 | Ctrl+Z撤销 | Ctrl+Y重做 | Del删除</div>
+
+<div id="welcome-overlay" style="display:none">
+  <div id="welcome-box">
+    <h2>欢迎使用句法树构建器</h2>
+    <ul>
+      <li>点击左侧按钮添加节点到画布</li>
+      <li>拖拽节点到另一节点上方建立父子关系</li>
+      <li>右键节点可设为根节点、标记移位、删除等</li>
+      <li>双击节点可编辑标签</li>
+      <li>选择移位类型后，右键标记移位源和 Trace</li>
+      <li>滚轮缩放，拖拽空白区域平移画布</li>
+      <li>支持保存/加载项目，导出 SVG 和 LaTeX</li>
+      <li>快捷键: Ctrl+Z撤销 | Ctrl+Y重做 | Del删除</li>
+    </ul>
+    <button id="welcome-close" onclick="closeWelcome()">开始使用</button>
+  </div>
+</div>
+
+<script>
+// ── Theme ──────────────────────────────────────────────────────────────────
+const THEMES = ['theme-dark','theme-light','theme-system'];
+const ICONS  = {'theme-dark':'🌙','theme-light':'☀️','theme-system':'💻'};
+let currentTheme = localStorage.getItem('syntax-tree-theme') || 'theme-dark';
+function applyTheme(t){
+  document.body.classList.remove(...THEMES);
+  if(t !== 'theme-dark') document.body.classList.add(t);
+  document.getElementById('theme-btn').textContent = ICONS[t];
+  currentTheme = t;
+  localStorage.setItem('syntax-tree-theme', t);
+}
+function cycleTheme(){
+  const idx = THEMES.indexOf(currentTheme);
+  applyTheme(THEMES[(idx+1)%THEMES.length]);
+}
+applyTheme(currentTheme);
+</script>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let state = {
+  nodes: new Map(),
+  rootId: null,
+  movements: [],
+  selectedNodeId: null,
+  movementSourceId: null,
+  nextId: 1
+};
+
+// ── Undo/Redo ─────────────────────────────────────────────────────────────
+const undoStack = [], redoStack = [];
+function snapshotState(){
+  return {
+    nodes: new Map(Array.from(state.nodes.entries()).map(([k,v])=>([k,{...v,children:[...v.children]}]))),
+    rootId: state.rootId,
+    movements: state.movements.map(m=>({...m})),
+    selectedNodeId: state.selectedNodeId,
+    movementSourceId: state.movementSourceId,
+    nextId: state.nextId
+  };
+}
+function pushUndo(){
+  undoStack.push(snapshotState());
+  if(undoStack.length>100) undoStack.shift();
+  redoStack.length = 0;
+}
+function undo(){
+  if(!undoStack.length){ setStatus('没有可撤销的操作'); return; }
+  redoStack.push(snapshotState());
+  const prev = undoStack.pop();
+  state.nodes = prev.nodes;
+  state.rootId = prev.rootId;
+  state.movements = prev.movements;
+  state.selectedNodeId = prev.selectedNodeId;
+  state.movementSourceId = prev.movementSourceId;
+  state.nextId = prev.nextId;
+  render();
+  setStatus('已撤销');
+}
+function redo(){
+  if(!redoStack.length){ setStatus('没有可重做的操作'); return; }
+  undoStack.push(snapshotState());
+  const next = redoStack.pop();
+  state.nodes = next.nodes;
+  state.rootId = next.rootId;
+  state.movements = next.movements;
+  state.selectedNodeId = next.selectedNodeId;
+  state.movementSourceId = next.movementSourceId;
+  state.nextId = next.nextId;
+  render();
+  setStatus('已重做');
+}
+document.addEventListener('keydown', e=>{
+  if((e.ctrlKey||e.metaKey) && e.key==='z' && !e.shiftKey){ e.preventDefault(); undo(); }
+  if((e.ctrlKey||e.metaKey) && (e.key==='y'||(e.key==='z'&&e.shiftKey))){ e.preventDefault(); redo(); }
+  if(e.key==='Delete' && state.selectedNodeId){ e.preventDefault(); pushUndo(); deleteNode(state.selectedNodeId); }
+});
+
+const NODE_W = 56, NODE_H = 28, LEVEL_H = 80, STAGING_Y = 30;
+
+// ── Arrow markers ──────────────────────────────────────────────────────────
+const MV_COLORS = {wh:'#e67e22',np:'#e74c3c',top:'#9b59b6',hm:'#1abc9c'};
+function initMarkers(){
+  const defs = d3.select('#arrow-defs');
+  defs.selectAll('*').remove();
+  Object.entries(MV_COLORS).forEach(([k,c])=>{
+    defs.append('marker')
+      .attr('id','arrow-'+k)
+      .attr('markerWidth',8).attr('markerHeight',8)
+      .attr('refX',6).attr('refY',3)
+      .attr('orient','auto')
+      .append('path').attr('d','M0,0 L0,6 L8,3 z').attr('fill',c);
+  });
+}
+
+// ── ID gen ─────────────────────────────────────────────────────────────────
+function uid(){ return 'n'+(state.nextId++); }
+
+// ── Add node ───────────────────────────────────────────────────────────────
+function addNode(label, type){
+  const id = uid();
+  const svgEl = document.getElementById('canvas');
+  const w = svgEl.clientWidth, h = svgEl.clientHeight;
+  const x = 80 + Math.random()*Math.max(1, w-200);
+  const y = STAGING_Y + Math.random()*40;
+  pushUndo();
+  state.nodes.set(id,{id,label,type,children:[],parent:null,x,y});
+  render();
+  setStatus('已添加节点: '+label);
+}
+
+// ── Tree layout ────────────────────────────────────────────────────────────
+function computeLayout(){
+  if(!state.rootId || !state.nodes.has(state.rootId)) return;
+  const root = state.nodes.get(state.rootId);
+  // build d3 hierarchy
+  function toHier(node){
+    return {id:node.id, children: node.children.map(cid=>{
+      const c = state.nodes.get(cid);
+      return c ? toHier(c) : null;
+    }).filter(Boolean)};
+  }
+  const hier = d3.hierarchy(toHier(root));
+  const svgEl = document.getElementById('canvas');
+  const w = svgEl.clientWidth;
+  d3.tree().nodeSize([NODE_W+24, LEVEL_H])(hier);
+  // center root
+  const rootX = w/2;
+  const rootY = 80;
+  hier.each(d=>{
+    const n = state.nodes.get(d.data.id);
+    if(n){ n.x = rootX + d.x; n.y = rootY + d.depth*LEVEL_H; }
+  });
+}
+
+// ── Render ─────────────────────────────────────────────────────────────────
+function render(){
+  computeLayout();
+  renderEdges();
+  renderMovements();
+  renderNodes();
+}
+
+function renderEdges(){
+  const lines = [];
+  state.nodes.forEach(n=>{
+    n.children.forEach(cid=>{
+      const c = state.nodes.get(cid);
+      if(c) lines.push({id:n.id+'-'+cid, x1:n.x,y1:n.y+NODE_H/2, x2:c.x,y2:c.y-NODE_H/2});
+    });
+  });
+  const sel = d3.select('#edges-g').selectAll('line.edge').data(lines,d=>d.id);
+  sel.enter().append('line').attr('class','edge')
+    .merge(sel)
+    .attr('x1',d=>d.x1).attr('y1',d=>d.y1)
+    .attr('x2',d=>d.x2).attr('y2',d=>d.y2);
+  sel.exit().remove();
+}
+
+function renderMovements(){
+  const g = d3.select('#movements-g');
+  g.selectAll('*').remove();
+  state.movements.forEach(mv=>{
+    const src = state.nodes.get(mv.sourceId);
+    const tr  = state.nodes.get(mv.traceId);
+    if(!src||!tr) return;
+    const c = MV_COLORS[mv.moveType]||'#aaa';
+    // bezier: from trace bottom, curve down, to source bottom
+    const x1=tr.x, y1=tr.y+NODE_H/2+4;
+    const x2=src.x, y2=src.y+NODE_H/2+4;
+    const cy = Math.max(y1,y2)+60;
+    const d = `M${x1},${y1} C${x1},${cy} ${x2},${cy} ${x2},${y2}`;
+    g.append('path')
+      .attr('class','movement-arrow mv-'+mv.moveType)
+      .attr('d',d)
+      .attr('stroke',c)
+      .attr('marker-end','url(#arrow-'+mv.moveType+')')
+      .attr('stroke-dasharray','5,3');
+    // label
+    const lx=(x1+x2)/2, ly=cy+14;
+    g.append('text')
+      .attr('x',lx).attr('y',ly)
+      .attr('text-anchor','middle')
+      .attr('font-size',10)
+      .attr('fill',c)
+      .text(mv.moveType+'-move');
+  });
+}
+
+function renderNodes(){
+  const nodesArr = Array.from(state.nodes.values());
+  const g = d3.select('#nodes-g');
+  const grps = g.selectAll('g.node-group').data(nodesArr, d=>d.id);
+
+  const enter = grps.enter().append('g').attr('class','node-group');
+  enter.append('rect').attr('class','node-rect')
+    .attr('rx',4).attr('ry',4)
+    .attr('width',NODE_W).attr('height',NODE_H)
+    .attr('x',-NODE_W/2).attr('y',-NODE_H/2);
+  enter.append('text').attr('class','node-text');
+
+  const merged = enter.merge(grps);
+  merged.attr('transform',d=>`translate(${d.x},${d.y})`);
+  merged.select('rect.node-rect')
+    .attr('class',d=>'node-rect '+d.type+(d.id===state.selectedNodeId?' selected':''));
+  merged.select('text.node-text')
+    .attr('class',d=>'node-text '+(d.type==='leaf'||d.type==='trace'?d.type:''))
+    .text(d=>d.label);
+
+  grps.exit().remove();
+
+  // drag
+  const drag = d3.drag()
+    .on('start', function(event,d){
+      state.selectedNodeId = d.id;
+      render();
+    })
+    .on('drag', function(event,d){
+      d.x += event.dx; d.y += event.dy;
+      d3.select(this).attr('transform',`translate(${d.x},${d.y})`);
+      renderEdges();
+      renderMovements();
+    })
+    .on('end', function(event,d){
+      // find drop target
+      let target = null, minDist = 40;
+      state.nodes.forEach(n=>{
+        if(n.id===d.id) return;
+        const dist = Math.hypot(n.x-d.x, n.y-d.y);
+        if(dist<minDist){ minDist=dist; target=n; }
+      });
+      if(target && !isAncestor(d.id, target.id)){
+        pushUndo();
+        // detach from old parent
+        if(d.parent){
+          const oldP = state.nodes.get(d.parent);
+          if(oldP) oldP.children = oldP.children.filter(c=>c!==d.id);
+        }
+        d.parent = target.id;
+        if(!target.children.includes(d.id)) target.children.push(d.id);
+        if(!target.parent && !state.rootId) state.rootId = target.id;
+        if(!state.rootId) state.rootId = target.id;
+        setStatus(`${d.label} → 挂载到 ${target.label}`);
+      }
+      render();
+    });
+
+  merged.call(drag);
+
+  // double-click to edit
+  merged.on('dblclick', function(event,d){
+    event.stopPropagation();
+    const newLabel = prompt('编辑节点标签:', d.label);
+    if(newLabel!==null && newLabel.trim()) { pushUndo(); d.label=newLabel.trim(); render(); }
+  });
+
+  // right-click context menu
+  merged.on('contextmenu', function(event,d){
+    event.preventDefault();
+    showCtxMenu(event, d);
+  });
+
+  // click to select
+  merged.on('click', function(event,d){
+    event.stopPropagation();
+    state.selectedNodeId = d.id;
+    render();
+  });
+}
+
+// ── Ancestor check ─────────────────────────────────────────────────────────
+function isAncestor(ancestorId, nodeId){
+  let cur = state.nodes.get(nodeId);
+  while(cur && cur.parent){
+    if(cur.parent===ancestorId) return true;
+    cur = state.nodes.get(cur.parent);
+  }
+  return false;
+}
+
+// ── Context menu ───────────────────────────────────────────────────────────
+function showCtxMenu(event, node){
+  const menu = document.getElementById('ctx-menu');
+  menu.innerHTML = '';
+  const items = [
+    {label:`设为根节点`, fn:()=>{ pushUndo(); state.rootId=node.id; render(); }},
+    {label:`标记为移位源`, fn:()=>{ state.movementSourceId=node.id; setStatus('移位源: '+node.label+' — 再右键另一节点标记Trace'); }},
+    {sep:true},
+    {label:`标记为 Trace (连接移位源)`, fn:()=>{
+      if(!state.movementSourceId){ alert('请先右键标记移位源节点'); return; }
+      const mvType = document.getElementById('mv-type').value;
+      pushUndo();
+      node.type = 'trace';
+      node.label = 't';
+      state.movements.push({id:uid(), sourceId:state.movementSourceId, traceId:node.id, moveType:mvType});
+      state.movementSourceId = null;
+      render();
+    }},
+    {sep:true},
+    {label:`删除节点`, fn:()=>{ pushUndo(); deleteNode(node.id); }},
+    {label:`断开父子关系`, fn:()=>{
+      if(node.parent){
+        pushUndo();
+        const p = state.nodes.get(node.parent);
+        if(p) p.children = p.children.filter(c=>c!==node.id);
+        node.parent = null;
+      }
+      render();
+    }},
+  ];
+  items.forEach(item=>{
+    if(item.sep){ const s=document.createElement('div'); s.className='ctx-sep'; menu.appendChild(s); return; }
+    const el=document.createElement('div'); el.className='ctx-item'; el.textContent=item.label;
+    el.onclick=()=>{ hideCtxMenu(); item.fn(); };
+    menu.appendChild(el);
+  });
+  menu.style.display='block';
+  menu.style.left=event.clientX+'px';
+  menu.style.top=event.clientY+'px';
+}
+function hideCtxMenu(){ document.getElementById('ctx-menu').style.display='none'; }
+document.addEventListener('click', hideCtxMenu);
+document.addEventListener('contextmenu', e=>{ if(!e.target.closest('.node-group')) hideCtxMenu(); });
+
+// ── Delete node ────────────────────────────────────────────────────────────
+function deleteNode(id){
+  const node = state.nodes.get(id);
+  if(!node) return;
+  if(node.parent){
+    const p = state.nodes.get(node.parent);
+    if(p) p.children = p.children.filter(c=>c!==id);
+  }
+  node.children.forEach(cid=>{ const c=state.nodes.get(cid); if(c) c.parent=null; });
+  state.nodes.delete(id);
+  state.movements = state.movements.filter(m=>m.sourceId!==id&&m.traceId!==id);
+  if(state.rootId===id) state.rootId=null;
+  if(state.selectedNodeId===id) state.selectedNodeId=null;
+  render();
+}
+
+// ── Clear ──────────────────────────────────────────────────────────────────
+function clearAll(){
+  pushUndo();
+  state.nodes.clear(); state.rootId=null; state.movements=[];
+  state.selectedNodeId=null; state.movementSourceId=null;
+  render();
+}
+
+// ── Status ─────────────────────────────────────────────────────────────────
+function setStatus(msg){ document.getElementById('status').textContent=msg; }
+
+// ── Zoom/Pan ───────────────────────────────────────────────────────────────
+const zoom = d3.zoom().scaleExtent([0.2,4]).on('zoom',e=>{
+  d3.select('#zoom-g').attr('transform',e.transform);
+});
+d3.select('#canvas').call(zoom);
+
+// ── Examples ───────────────────────────────────────────────────────────────
+function loadExample(type){
+  pushUndo();
+  state.nodes.clear(); state.rootId=null; state.movements=[];
+  state.selectedNodeId=null; state.movementSourceId=null;
+  if(type==='wh') loadWH();
+  else if(type==='passive') loadPassive();
+}
+
+function mkNode(id,label,nodeType,x,y){
+  state.nodes.set(id,{id,label,type:nodeType,children:[],parent:null,x,y});
+  if(state.nextId<=parseInt(id.slice(1))) state.nextId=parseInt(id.slice(1))+1;
+}
+function link(pid,cid){
+  const p=state.nodes.get(pid),c=state.nodes.get(cid);
+  if(!p||!c) return;
+  if(!p.children.includes(cid)) p.children.push(cid);
+  c.parent=pid;
+}
+
+function loadWH(){
+  // "What did John see?" — wh-movement
+  // CP > C' > C(did) + TP > DP(John) + T' > T(t_hm) + VP > V'> V(see) + DP(what_trace)
+  // wh: what moves to [Spec,CP]; did: head-moves to C
+  mkNode('e1','CP','functional',0,0);
+  mkNode('e2','DP','functional',0,0); // what — moved
+  mkNode('e3',"C'",'xbar',0,0);
+  mkNode('e4','C','functional',0,0);  // did
+  mkNode('e5','TP','functional',0,0);
+  mkNode('e6','DP','lexical',0,0);    // John
+  mkNode('e7','John','leaf',0,0);
+  mkNode('e8',"T'",'xbar',0,0);
+  mkNode('e9','T','functional',0,0);  // trace of did
+  mkNode('e10','VP','lexical',0,0);
+  mkNode('e11',"V'",'xbar',0,0);
+  mkNode('e12','V','lexical',0,0);    // see
+  mkNode('e13','see','leaf',0,0);
+  mkNode('e14','DP','lexical',0,0);   // trace of what
+  mkNode('e15','what','leaf',0,0);    // spec of CP
+  mkNode('e16','did','leaf',0,0);
+  mkNode('e17','t','trace',0,0);      // T trace
+  mkNode('e18','t','trace',0,0);      // DP trace
+
+  link('e1','e2'); link('e2','e15');
+  link('e1','e3'); link('e3','e4'); link('e4','e16');
+  link('e3','e5');
+  link('e5','e6'); link('e6','e7');
+  link('e5','e8'); link('e8','e9'); link('e9','e17');
+  link('e8','e10'); link('e10','e11');
+  link('e11','e12'); link('e12','e13');
+  link('e11','e14'); link('e14','e18');
+
+  state.rootId='e1';
+  // movements: wh-move: what(e2) ← trace(e14); hm: did(e4) ← T-trace(e9)
+  state.movements.push({id:'m1',sourceId:'e2',traceId:'e14',moveType:'wh'});
+  state.movements.push({id:'m2',sourceId:'e4',traceId:'e9',moveType:'hm'});
+  render();
+  setStatus('已加载 wh-移位示例');
+}
+
+function loadPassive(){
+  // "John was seen" — NP movement: John moves from [Spec,VP] to [Spec,TP]
+  mkNode('p1','TP','functional',0,0);
+  mkNode('p2','DP','functional',0,0);   // John — moved
+  mkNode('p3','John','leaf',0,0);
+  mkNode('p4',"T'",'xbar',0,0);
+  mkNode('p5','T','functional',0,0);
+  mkNode('p6','was','leaf',0,0);
+  mkNode('p7','VP','lexical',0,0);
+  mkNode('p8',"V'",'xbar',0,0);
+  mkNode('p9','V','lexical',0,0);
+  mkNode('p10','seen','leaf',0,0);
+  mkNode('p11','DP','lexical',0,0);     // trace
+  mkNode('p12','t','trace',0,0);
+
+  link('p1','p2'); link('p2','p3');
+  link('p1','p4'); link('p4','p5'); link('p5','p6');
+  link('p4','p7'); link('p7','p8');
+  link('p8','p9'); link('p9','p10');
+  link('p8','p11'); link('p11','p12');
+
+  state.rootId='p1';
+  state.movements.push({id:'m1',sourceId:'p2',traceId:'p11',moveType:'np'});
+  render();
+  setStatus('已加载 NP移位（被动句）示例');
+}
+
+// ── Export SVG ─────────────────────────────────────────────────────────────
+function exportSVG(){
+  const svgEl = document.getElementById('canvas');
+  const clone = svgEl.cloneNode(true);
+  // inline styles
+  const styleEl = document.createElement('style');
+  styleEl.textContent = Array.from(document.styleSheets)
+    .flatMap(s=>{ try{ return Array.from(s.cssRules).map(r=>r.cssText); }catch(e){ return []; } })
+    .join('\n');
+  clone.insertBefore(styleEl, clone.firstChild);
+  const blob = new Blob(['<?xml version="1.0"?>'+clone.outerHTML],{type:'image/svg+xml'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'syntax-tree.svg';
+  a.click();
+}
+
+// ── Export LaTeX ───────────────────────────────────────────────────────────
+function exportLaTeX(){
+  if(!state.rootId){ alert('请先设置根节点'); return; }
+  const root = state.nodes.get(state.rootId);
+  if(!root){ alert('根节点不存在'); return; }
+
+  function escapeTeX(s){ return s.replace(/[_&%$#{}]/g, m=>'\\'+m).replace(/'/g, "$'$"); }
+
+  function buildTree(node){
+    const label = escapeTeX(node.label);
+    const style = node.type==='trace'?',dashed':'';
+    if(!node.children.length) return `[{${label}}${style}]`;
+    const children = node.children.map(cid=>{
+      const c = state.nodes.get(cid);
+      return c ? buildTree(c) : '';
+    }).join('\n');
+    return `[{${label}}${style}\n${children}\n]`;
+  }
+
+  const tree = buildTree(root);
+  const movements = state.movements.map((m,i)=>{
+    const src = state.nodes.get(m.sourceId);
+    const tr = state.nodes.get(m.traceId);
+    return src&&tr ? `% Movement ${i+1}: ${m.moveType} - ${src.label} <- ${tr.label}` : '';
+  }).filter(Boolean).join('\n');
+
+  const latex = `\\documentclass[border=10pt]{standalone}
+\\usepackage{forest}
+\\usepackage{tikz}
+
+\\begin{document}
+\\begin{forest}
+for tree={
+  draw,
+  rounded corners,
+  align=center,
+  minimum width=2em,
+  minimum height=1.5em,
+  s sep=8mm,
+  l sep=8mm
+}
+${tree}
+\\end{forest}
+
+${movements?'\n% Movements:\n'+movements:''}
+\\end{document}`;
+
+  const blob = new Blob([latex], {type:'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'syntax-tree.tex';
+  a.click();
+  setStatus('已导出 LaTeX');
+}
+
+// ── Save/Load Project ──────────────────────────────────────────────────────
+function saveProject(){
+  const data = {
+    nodes: Array.from(state.nodes.entries()),
+    rootId: state.rootId,
+    movements: state.movements,
+    nextId: state.nextId
+  };
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'syntax-tree-project.json';
+  a.click();
+  setStatus('已保存项目');
+}
+
+function loadProject(){
+  document.getElementById('file-input').click();
+}
+
+function handleFileLoad(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = e=>{
+    try{
+      const data = JSON.parse(e.target.result);
+      pushUndo();
+      state.nodes = new Map(data.nodes);
+      state.rootId = data.rootId;
+      state.movements = data.movements;
+      state.nextId = data.nextId;
+      state.selectedNodeId = null;
+      state.movementSourceId = null;
+      render();
+      setStatus('已加载项目');
+    }catch(err){
+      alert('加载失败: '+err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+// ── Welcome modal ──────────────────────────────────────────────────────────
+function closeWelcome(){
+  document.getElementById('welcome-overlay').style.display='none';
+  localStorage.setItem('syntax-tree-welcomed','1');
+}
+if(!localStorage.getItem('syntax-tree-welcomed')){
+  document.getElementById('welcome-overlay').style.display='flex';
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+initMarkers();
+render();
+</script>
+</body>
+</html>
